@@ -20,6 +20,8 @@ jobs:
           node-version: 20
       - name: Check report backend syntax
         run: node --check backend/server.js
+      - name: Validate temporary companion data
+        run: node data/validate-companions.js
       - name: Check Android WebView JavaScript syntax
         run: node --check app/src/main/assets/app.js
       - name: Set up Gradle
