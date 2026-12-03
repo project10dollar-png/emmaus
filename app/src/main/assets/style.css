@@ -8,3 +8,6 @@
 
 /* EMMAUS prayer library */
 .prayer-group{margin:18px 0}.prayer-group>.eyebrow{margin:18px 2px 9px;color:var(--gold,#9b7840);font-weight:700;letter-spacing:1px}.prayer small{display:block;margin-top:10px;color:var(--muted);font-size:12px;line-height:1.5}.prayer-source{display:inline-block;margin-top:9px;color:#795b2d;font-weight:700;font-size:13px;line-height:1.5;text-decoration:underline;text-underline-offset:3px}.prayer-group .prayer{margin:10px 0}
+
+/* Companion approval workflow */
+.admin-report button{margin:8px 6px 0 0}.admin-report .danger{background:#fff0ed;color:#8f2b25;border:1px solid #d6a49e}
