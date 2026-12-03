@@ -34,3 +34,13 @@
 @media(prefers-reduced-motion:reduce){.intro-splash,.intro-wordmark,.intro-splash::before,.intro-wordmark::after{animation:none;transition:none}}
 
 .status.busy-status{color:#b7791f;background:rgba(217,160,45,.13);border:1px solid rgba(217,160,45,.35)}
+
+/* Minimal four-action home */
+body:has(#home.active) .topbar{display:none}
+body:has(#home.active) main{min-height:100vh;min-height:100dvh;padding:0;display:flex;align-items:stretch}
+#home.active{width:100%;min-height:100vh;min-height:100dvh;display:flex;align-items:stretch}
+.home-menu{width:100%;min-height:100vh;min-height:100dvh;max-width:620px;margin:0 auto;padding:26px 22px max(24px,env(safe-area-inset-bottom));display:flex;flex-direction:column;justify-content:center;gap:16px;background:var(--cream)}
+.home-main-button{width:100%;min-height:82px;padding:20px 18px;border-radius:12px;background:var(--wood);color:#fff8ec;font-size:17px;letter-spacing:.7px;box-shadow:0 3px 0 #302017}
+.home-main-button:active,.home-small-button:active{transform:translateY(1px);box-shadow:none}
+.home-bottom{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:22px}
+.home-small-button{width:100%;min-height:58px;padding:12px 8px;border:1px solid #c6ad88;border-radius:10px;background:#e5d5bd;color:var(--wood);font-size:13px;letter-spacing:.3px}
