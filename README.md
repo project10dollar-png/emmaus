@@ -40,3 +40,9 @@ Halaman awal memiliki pintu masuk khusus pastor. Formulir mencakup nama gerejawi
 **Aturan status:** akun yang belum diverifikasi tidak boleh muncul di daftar umat. Titik hijau hanya untuk pastor yang sudah diverifikasi dan sedang online/tersedia; offline menggunakan titik abu-abu. Status verifikasi berbeda dari status online.
 
 **Batas prototipe:** formulir ini belum mengirim data atau berkas ke server. Verifikasi sebenarnya memerlukan petugas keuskupan/paroki, penyimpanan privat, kontrol akses, dan proses persetujuan. Jangan meletakkan dokumen atau kontak privat dalam Google Sheet publik.
+
+
+## Pelaporan dugaan penyalahgunaan
+Halaman percakapan menyediakan tombol Laporkan Percakapan. Formulir meminta nama pastor, tanggal/waktu kejadian, tema percakapan, dan kronologi ringkas dugaan perilaku abuse/mencurigakan. Laporan bersifat sensitif dan tidak boleh dimasukkan ke Google Sheet publik atau ditampilkan kepada pastor yang dilaporkan. Saat ini formulir hanya melakukan validasi lokal; belum ada kanal pengiriman, penyimpanan aman, atau tim penerima laporan. Jangan mengklaim laporan terkirim.
+
+Daftar pendamping menampilkan semua pastor berstatus `VERIFIED`: titik hijau untuk `ONLINE`, titik merah untuk `OFFLINE`. Hanya pastor online yang dapat dipilih untuk memulai sesi.
