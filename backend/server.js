@@ -8,21 +8,23 @@ const helmet = require("helmet");
 const cors = require("cors");
 const rateLimit = require("express-rate-limit");
 const argon2 = require("argon2");
-const { Pool } = require("pg");
+const { PGlite } = require("@electric-sql/pglite");
 
-const required = ["DATABASE_URL", "REPORT_ENCRYPTION_KEY"];
-for (const name of required) if (!process.env[name]) throw new Error("Missing required environment variable: " + name);
-
+if (!process.env.REPORT_ENCRYPTION_KEY) throw new Error("Missing required environment variable: REPORT_ENCRYPTION_KEY");
 const encryptionKey = Buffer.from(process.env.REPORT_ENCRYPTION_KEY, "base64");
 if (encryptionKey.length !== 32) throw new Error("REPORT_ENCRYPTION_KEY must be base64 encoding of exactly 32 random bytes.");
 
-const pool = new Pool({
-  connectionString: process.env.DATABASE_URL,
-  ssl: process.env.PGSSLMODE === "require" ? { rejectUnauthorized: false } : undefined,
-  max: 5,
-  idleTimeoutMillis: 30000,
-  connectionTimeoutMillis: 10000
-});
+// Embedded PostgreSQL-compatible database: no external PostgreSQL server required.
+// The directory is local persistent storage and must never be committed to Git.
+const databasePath = path.resolve(process.env.DATABASE_PATH || path.join(__dirname, "data", "emmaus"));
+const db = new PGlite(databasePath);
+const pool = {
+  async query(sql, params = []) {
+    const result = await db.query(sql, params);
+    return { rows: result.rows || [], rowCount: result.affectedRows ?? (result.rows || []).length };
+  },
+  async end() { await db.close(); }
+};
 const app = express();
 app.disable("x-powered-by");
 app.set("trust proxy", 1);
@@ -83,6 +85,7 @@ async function auth(req, res, next) {
 }
 
 async function initialize() {
+  await db.waitReady;
   const schema = fs.readFileSync(path.join(__dirname, "schema.sql"), "utf8");
   await pool.query(schema);
   const ownerUsername = cleanText(process.env.OWNER_ADMIN_USERNAME, 80);
