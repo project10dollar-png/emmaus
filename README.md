@@ -32,3 +32,11 @@ EMMAUS bukan pengganti Sakramen Tobat/Pengakuan Dosa. Untuk pengakuan dosa, umat
 
 ## Struktur
 MainActivity Kotlin, index.html, style.css, app.js, config.js, AndroidManifest.xml, settings.gradle, build.gradle, app/build.gradle.
+
+
+## Pendaftaran dan verifikasi pastor
+Halaman awal memiliki pintu masuk khusus pastor. Formulir mencakup nama gerejawi, nama tampilan, foto profil, keuskupan, paroki/tempat pelayanan, tanggal tahbisan, uskup penahbis (opsional), bidang pelayanan, kontak resmi untuk verifikasi, dan dokumen pendukung opsional. Foto dapat dipratinjau di perangkat.
+
+**Aturan status:** akun yang belum diverifikasi tidak boleh muncul di daftar umat. Titik hijau hanya untuk pastor yang sudah diverifikasi dan sedang online/tersedia; offline menggunakan titik abu-abu. Status verifikasi berbeda dari status online.
+
+**Batas prototipe:** formulir ini belum mengirim data atau berkas ke server. Verifikasi sebenarnya memerlukan petugas keuskupan/paroki, penyimpanan privat, kontrol akses, dan proses persetujuan. Jangan meletakkan dokumen atau kontak privat dalam Google Sheet publik.
