@@ -37,7 +37,7 @@ app.use(cors({
   allowedHeaders: ["Content-Type", "Authorization"],
   maxAge: 600
 }));
-app.use(express.json({ limit: "12kb", strict: true }));
+app.use(express.json({ limit: "2mb", strict: true }));
 app.use((req, res, next) => {
   res.setHeader("Cache-Control", "no-store");
   next();
@@ -284,7 +284,7 @@ app.post("/api/companions/logout",companionAuth,async(req,res,next)=>{
   try{await pool.query("DELETE FROM companion_sessions WHERE token_hash=$1",[tokenHash(req.companionToken)]);res.json({ok:true})}catch(e){next(e)}
 });
 app.get("/api/companions",async(_req,res,next)=>{
-  try{const r=await pool.query("SELECT role,display_name AS name,diocese,parish,ministry,presence FROM companion_accounts WHERE verification_status='VERIFIED' ORDER BY CASE presence WHEN 'ONLINE' THEN 0 ELSE 1 END,display_name");res.json({companions:r.rows})}catch(e){next(e)}
+  try{const r=await pool.query("SELECT id,role,display_name AS name,diocese,parish,ministry,presence FROM companion_accounts WHERE verification_status='VERIFIED' ORDER BY CASE presence WHEN 'ONLINE' THEN 0 ELSE 1 END,display_name");res.json({companions:r.rows})}catch(e){next(e)}
 });
 
 app.post("/api/reviewers/login",loginLimiter,async(req,res,next)=>{
@@ -325,6 +325,74 @@ app.get("/api/reviewers/audit",reviewerAuth,async(req,res,next)=>{
   try{const r=await pool.query("SELECT a.action,a.created_at,a.companion_id,u.username FROM companion_review_audit a LEFT JOIN companion_reviewers u ON u.id=a.reviewer_id ORDER BY a.created_at DESC LIMIT 100");res.json({events:r.rows})}catch(e){next(e)}
 });
 
+
+async function chatAuth(req,res,next){
+ try{
+  const token=(req.get("authorization")||"").replace(/^Bearer /,"");
+  if(!/^[A-Za-z0-9_-]{40,100}$/.test(token))return res.status(401).json({error:"Sesi percakapan tidak valid."});
+  const q=await pool.query("SELECT id,companion_id,status,expires_at,anonymous_token_hash FROM chat_sessions WHERE id=$1",[req.params.id]);
+  if(!q.rowCount)return res.status(404).json({error:"Percakapan tidak ditemukan."});
+  const chat=q.rows[0];
+  if(chat.status!=="ACTIVE"||new Date(chat.expires_at)<=new Date()){
+   await pool.query("UPDATE chat_sessions SET status='EXPIRED',ended_at=NOW() WHERE id=$1 AND status='ACTIVE'",[chat.id]);
+   await pool.query("DELETE FROM chat_messages WHERE chat_id=$1",[chat.id]);
+   return res.status(410).json({error:"Sesi percakapan telah berakhir."});
+  }
+  if(tokenHash(token)===chat.anonymous_token_hash)req.chatSide="STORYTELLER";
+  else{
+   const companion=await pool.query("SELECT id FROM companion_sessions WHERE token_hash=$1 AND expires_at>NOW() AND companion_id=$2",[tokenHash(token),chat.companion_id]);
+   if(!companion.rowCount)return res.status(403).json({error:"Akses percakapan ditolak."});
+   req.chatSide="COMPANION";
+  }
+  req.chat=chat;next();
+ }catch(e){next(e)}
+}
+app.post("/api/chats",async(req,res,next)=>{
+ try{
+  const companionId=Number(req.body?.companionId),topic=cleanText(req.body?.topic,180);
+  if(!Number.isSafeInteger(companionId)||companionId<1)return res.status(400).json({error:"Pendamping tidak valid."});
+  const companion=await pool.query("SELECT id FROM companion_accounts WHERE id=$1 AND verification_status='VERIFIED' AND presence='ONLINE'",[companionId]);
+  if(!companion.rowCount)return res.status(409).json({error:"Pendamping sedang tidak tersedia."});
+  const token=crypto.randomBytes(32).toString("base64url");
+  const result=await pool.query("INSERT INTO chat_sessions(companion_id,anonymous_token_hash,topic,expires_at) VALUES($1,$2,$3,NOW()+INTERVAL '45 minutes') RETURNING id,expires_at",[companionId,tokenHash(token),topic]);
+  res.status(201).json({chatId:result.rows[0].id,token,expiresAt:result.rows[0].expires_at,expiresIn:2700});
+ }catch(e){next(e)}
+});
+app.get("/api/companions/chats",companionAuth,async(req,res,next)=>{
+ try{
+  const r=await pool.query("SELECT s.id,s.topic,s.created_at,s.expires_at,(SELECT count(*) FROM chat_messages m WHERE m.chat_id=s.id) AS message_count FROM chat_sessions s WHERE s.companion_id=$1 AND s.status='ACTIVE' AND s.expires_at>NOW() ORDER BY s.created_at DESC",[req.companion.id]);
+  res.json({chats:r.rows});
+ }catch(e){next(e)}
+});
+app.get("/api/chats/:id/messages",chatAuth,async(req,res,next)=>{
+ try{
+  const after=Math.max(0,Number(req.query.after)||0);
+  const r=await pool.query("SELECT id,encrypted_payload,created_at FROM chat_messages WHERE chat_id=$1 AND id>$2 ORDER BY id ASC LIMIT 100",[req.chat.id,after]);
+  res.json({messages:r.rows.map(x=>({id:x.id,createdAt:x.created_at,...decryptObject(x.encrypted_payload)})),expiresAt:req.chat.expires_at});
+ }catch(e){next(e)}
+});
+app.post("/api/chats/:id/messages",chatAuth,async(req,res,next)=>{
+ try{
+  const type=req.body?.type==="AUDIO"?"AUDIO":"TEXT",text=cleanText(req.body?.text,4000);
+  const audio=typeof req.body?.audio==="string"?req.body.audio:"",mime=cleanText(req.body?.mime,80),disguised=req.body?.disguised===true;
+  if(type==="TEXT"&&!text)return res.status(400).json({error:"Pesan tidak boleh kosong."});
+  if(type==="AUDIO"&&(!audio||audio.length>1500000||!/^audio\/(webm|mp4|wav|ogg)/.test(mime)))return res.status(400).json({error:"Rekaman suara tidak valid atau terlalu besar."});
+  if(type==="AUDIO"&&req.chatSide==="COMPANION"&&disguised)return res.status(400).json({error:"Pendamping harus menggunakan suara asli."});
+  const payload=type==="TEXT"?{type,text}:{type,audio,mime,disguised:req.chatSide==="STORYTELLER"&&disguised};
+  const r=await pool.query("INSERT INTO chat_messages(chat_id,sender_role,encrypted_payload) SELECT $1,$2,$3 WHERE EXISTS(SELECT 1 FROM chat_sessions WHERE id=$1 AND status='ACTIVE' AND expires_at>NOW()) RETURNING id,created_at",[req.chat.id,req.chatSide,encryptObject(payload)]);
+  if(!r.rowCount)return res.status(410).json({error:"Sesi percakapan telah berakhir."});
+  res.status(201).json({id:r.rows[0].id,createdAt:r.rows[0].created_at,sender:req.chatSide});
+ }catch(e){next(e)}
+});
+app.post("/api/chats/:id/end",chatAuth,async(req,res,next)=>{
+ try{
+  await pool.query("BEGIN");
+  await pool.query("UPDATE chat_sessions SET status='ENDED',ended_at=NOW() WHERE id=$1",[req.chat.id]);
+  await pool.query("DELETE FROM chat_messages WHERE chat_id=$1",[req.chat.id]);
+  await pool.query("COMMIT");res.json({ok:true});
+ }catch(e){await pool.query("ROLLBACK").catch(()=>{});next(e)}
+});
+
 app.use((err, _req, res, _next) => {
   // Never log request bodies, report content, passwords, tokens, or encryption material.
   console.error("Request failed:", err && err.message ? err.message : "unknown error");
@@ -338,9 +406,12 @@ initialize().then(() => app.listen(port, "0.0.0.0", () => console.log("EMMAUS re
   .catch(error => { console.error("Startup failed:", error.message); process.exit(1); });
 
 const reportCleanup = setInterval(() => {
+  pool.query("UPDATE chat_sessions SET status='EXPIRED',ended_at=NOW() WHERE status='ACTIVE' AND expires_at<=NOW()")
+    .then(() => pool.query("DELETE FROM chat_messages WHERE chat_id IN (SELECT id FROM chat_sessions WHERE status IN ('EXPIRED','ENDED'))"))
+    .catch(error => console.error("Chat cleanup failed:", error.message));
   pool.query("DELETE FROM safeguarding_reports WHERE created_at < NOW() - INTERVAL '30 days'")
     .catch(error => console.error("Scheduled report cleanup failed:", error.message));
-}, 6 * 60 * 60 * 1000);
+}, 60 * 1000);
 reportCleanup.unref();
 
 process.on("SIGTERM", async () => { await pool.end(); process.exit(0); });
