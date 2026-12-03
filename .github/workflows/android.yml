@@ -16,6 +16,24 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+      - name: Validate release signing configuration
+        shell: bash
+        run: |
+          values=(\"$EMMAUS_KEYSTORE_BASE64\" \"$EMMAUS_KEYSTORE_PASSWORD\" \"$EMMAUS_KEY_ALIAS\" \"$EMMAUS_KEY_PASSWORD\")
+          configured=0
+          missing=0
+          for value in \"${values[@]}\"; do
+            if [ -n \"$value\" ]; then configured=$((configured + 1)); else missing=$((missing + 1)); fi
+          done
+          if [ \"$configured\" -ne 0 ] && [ \"$missing\" -ne 0 ]; then
+            echo \"ERROR: Keempat EMMAUS signing secrets harus diisi bersama-sama.\"
+            exit 1
+          fi
+          if [ \"$configured\" -eq 4 ]; then
+            echo \"Signing configuration lengkap; release APK akan ditandatangani.\"
+          else
+            echo \"Signing secrets belum dipasang; hanya APK debug yang akan dibuat.\"
+          fi
       - name: Set up JDK 17
         uses: actions/setup-java@v4
         with:
