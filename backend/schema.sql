@@ -61,3 +61,24 @@ CREATE TABLE IF NOT EXISTS companion_review_audit (
  companion_id BIGINT REFERENCES companion_accounts(id), action VARCHAR(30) NOT NULL, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 CREATE INDEX IF NOT EXISTS companion_review_audit_idx ON companion_review_audit(created_at DESC);
+
+CREATE TABLE IF NOT EXISTS chat_sessions (
+ id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+ companion_id BIGINT NOT NULL REFERENCES companion_accounts(id) ON DELETE CASCADE,
+ anonymous_token_hash CHAR(64) NOT NULL UNIQUE,
+ topic VARCHAR(180) NOT NULL DEFAULT '',
+ status VARCHAR(16) NOT NULL DEFAULT 'ACTIVE' CHECK(status IN ('ACTIVE','ENDED','EXPIRED')),
+ created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+ expires_at TIMESTAMPTZ NOT NULL,
+ ended_at TIMESTAMPTZ
+);
+CREATE INDEX IF NOT EXISTS chat_sessions_companion_idx ON chat_sessions(companion_id,status,created_at DESC);
+CREATE INDEX IF NOT EXISTS chat_sessions_expiry_idx ON chat_sessions(expires_at);
+CREATE TABLE IF NOT EXISTS chat_messages (
+ id BIGSERIAL PRIMARY KEY,
+ chat_id UUID NOT NULL REFERENCES chat_sessions(id) ON DELETE CASCADE,
+ sender_role VARCHAR(16) NOT NULL CHECK(sender_role IN ('STORYTELLER','COMPANION')),
+ encrypted_payload TEXT NOT NULL,
+ created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS chat_messages_chat_idx ON chat_messages(chat_id,id);
