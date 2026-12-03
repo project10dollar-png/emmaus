@@ -18,7 +18,7 @@ if (encryptionKey.length !== 32) throw new Error("REPORT_ENCRYPTION_KEY must be 
 
 const pool = new Pool({
   connectionString: process.env.DATABASE_URL,
-  ssl: process.env.NODE_ENV === "production" ? { rejectUnauthorized: true } : undefined,
+  ssl: process.env.PGSSLMODE === "require" ? { rejectUnauthorized: false } : undefined,
   max: 5,
   idleTimeoutMillis: 30000,
   connectionTimeoutMillis: 10000
@@ -141,6 +141,24 @@ app.post("/api/admin/logout", auth, async (req, res, next) => {
 });
 
 app.get("/api/admin/me", auth, (req, res) => res.json({ username: req.admin.username }));
+
+app.post("/api/admin/password", auth, async (req, res, next) => {
+  try {
+    const currentPassword = typeof req.body?.currentPassword === "string" ? req.body.currentPassword : "";
+    const newPassword = typeof req.body?.newPassword === "string" ? req.body.newPassword : "";
+    if (newPassword.length < 14 || newPassword.length > 200) return res.status(400).json({ error: "Password baru minimal 14 karakter." });
+    const result = await pool.query("SELECT password_hash FROM admin_users WHERE id=$1", [req.admin.admin_id]);
+    if (!result.rowCount || !(await argon2.verify(result.rows[0].password_hash, currentPassword).catch(() => false))) {
+      return res.status(401).json({ error: "Password saat ini tidak sesuai." });
+    }
+    const hash = await argon2.hash(newPassword, { type: argon2.argon2id, memoryCost: 19456, timeCost: 2, parallelism: 1 });
+    await pool.query("UPDATE admin_users SET password_hash=$1 WHERE id=$2", [hash, req.admin.admin_id]);
+    await pool.query("DELETE FROM admin_sessions WHERE admin_id=$1 AND id<>$2", [req.admin.admin_id, req.admin.session_id]);
+    await audit(req.admin.admin_id, "PASSWORD_CHANGED");
+    res.json({ ok: true, message: "Password berhasil diperbarui." });
+  } catch (e) { next(e); }
+});
+
 
 app.get("/api/admin/reports", auth, async (req, res, next) => {
   try {
