@@ -291,7 +291,7 @@ app.post("/api/companions/logout",companionAuth,async(req,res,next)=>{
   try{await pool.query("DELETE FROM companion_sessions WHERE token_hash=$1",[tokenHash(req.companionToken)]);res.json({ok:true})}catch(e){next(e)}
 });
 app.get("/api/companions",async(_req,res,next)=>{
-  try{await pool.query("UPDATE companion_accounts SET presence='OFFLINE' WHERE presence='ONLINE' AND updated_at < NOW()-INTERVAL '35 seconds'");const r=await pool.query("SELECT id,role,display_name AS name,diocese,parish,ministry,presence FROM companion_accounts WHERE verification_status='VERIFIED' ORDER BY CASE presence WHEN 'ONLINE' THEN 0 ELSE 1 END,display_name");res.json({companions:r.rows})}catch(e){next(e)}
+  try{await pool.query("UPDATE companion_accounts SET presence='OFFLINE' WHERE presence='ONLINE' AND updated_at < NOW()-INTERVAL '35 seconds'");const r=await pool.query("SELECT id,role,display_name AS name,diocese,parish,ministry,presence FROM companion_accounts WHERE verification_status='VERIFIED' ORDER BY CASE presence WHEN 'ONLINE' THEN 0 ELSE 1 END,display_name");res.json({companions:r.rows.map(p=>({...p,presence:[...liveRooms.values()].some(room=>room.companionId===p.id&&room.expiresAt>Date.now())?"BUSY":p.presence}))})}catch(e){next(e)}
 });
 
 app.post("/api/reviewers/login",loginLimiter,async(req,res,next)=>{
@@ -351,6 +351,7 @@ app.post("/api/chats",async(req,res,next)=>{
   if(!Number.isSafeInteger(companionId)||companionId<1)return res.status(400).json({error:"Pendamping tidak valid."});
   const companion=await pool.query("SELECT id FROM companion_accounts WHERE id=$1 AND verification_status='VERIFIED' AND presence='ONLINE'",[companionId]);
   if(!companion.rowCount)return res.status(409).json({error:"Pendamping sedang tidak tersedia."});
+  if([...liveRooms.values()].some(room=>room.companionId===companionId&&room.expiresAt>Date.now()))return res.status(409).json({error:"Pendamping sedang melayani pencerita lain."});
   const id=crypto.randomUUID(),storyToken=crypto.randomBytes(32).toString("base64url"),expiresAt=Date.now()+LIVE_SESSION_MS;
   liveRooms.set(id,{id,companionId,topic,storyTokenHash:tokenHash(storyToken),companionTokenHash:null,signals:[],nextSignal:1,expiresAt,createdAt:Date.now(),joined:false});
   res.status(201).json({chatId:id,token:storyToken,expiresAt:new Date(expiresAt).toISOString(),expiresIn:2700,mode:"LIVE_P2P"});
