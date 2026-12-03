@@ -367,8 +367,8 @@ app.get("/api/companions/chats",companionAuth,async(req,res,next)=>{
 app.get("/api/chats/:id/messages",chatAuth,async(req,res,next)=>{
  try{
   const after=Math.max(0,Number(req.query.after)||0);
-  const r=await pool.query("SELECT id,encrypted_payload,created_at FROM chat_messages WHERE chat_id=$1 AND id>$2 ORDER BY id ASC LIMIT 100",[req.chat.id,after]);
-  res.json({messages:r.rows.map(x=>({id:x.id,createdAt:x.created_at,...decryptObject(x.encrypted_payload)})),expiresAt:req.chat.expires_at});
+  const r=await pool.query("SELECT id,sender_role,encrypted_payload,created_at FROM chat_messages WHERE chat_id=$1 AND id>$2 ORDER BY id ASC LIMIT 100",[req.chat.id,after]);
+  res.json({messages:r.rows.map(x=>({id:x.id,sender:x.sender_role,createdAt:x.created_at,...decryptObject(x.encrypted_payload)})),expiresAt:req.chat.expires_at});
  }catch(e){next(e)}
 });
 app.post("/api/chats/:id/messages",chatAuth,async(req,res,next)=>{
