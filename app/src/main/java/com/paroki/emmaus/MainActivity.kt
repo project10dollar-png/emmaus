@@ -81,7 +81,7 @@ class MainActivity : Activity() {
     }
 
     private fun checkForUpdates() {
-        val installed = packageManager.getPackageInfo(packageName, 0).longVersionCode
+        val installed = packageManager.getPackageInfo(packageName, 0).versionCode.toLong()
         val cachedCode = prefs.getLong("update_code", 0L)
         val lastCheck = prefs.getLong("last_check", 0L)
         if (cachedCode > installed) {
@@ -139,7 +139,7 @@ class MainActivity : Activity() {
 
     private fun showUpdateDialog(code: Long) {
         if (isFinishing || isDestroyed) return
-        val installed = packageManager.getPackageInfo(packageName, 0).longVersionCode
+        val installed = packageManager.getPackageInfo(packageName, 0).versionCode.toLong()
         if (code <= installed) return
         val tag = prefs.getString("update_tag", "Versi baru") ?: "Versi baru"
         val notes = prefs.getString("update_notes", "Pembaruan EMMAUS tersedia.") ?: "Pembaruan EMMAUS tersedia."
