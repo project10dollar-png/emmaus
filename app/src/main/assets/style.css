@@ -11,3 +11,6 @@
 
 /* Companion approval workflow */
 .admin-report button{margin:8px 6px 0 0}.admin-report .danger{background:#fff0ed;color:#8f2b25;border:1px solid #d6a49e}
+
+/* About Emmaus */
+.about-entry{display:block;width:100%;margin:12px 0 4px;background:transparent;border:1px solid #c6ad88;color:var(--wood);font:700 13px Arial;letter-spacing:.5px}.about-page>p{line-height:1.75}.about-highlight{margin:18px 0;padding:16px;background:#eee3d1;border-left:4px solid var(--gold);border-radius:8px;color:var(--wood);line-height:1.65}.about-tagline{text-align:center;font-weight:700;color:var(--wood);margin:22px 0}.about-page blockquote{line-height:1.7}
