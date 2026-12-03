@@ -92,4 +92,7 @@ $("sendVoice").onclick=async()=>{if(!voiceBlob||!active)return;let outgoing=voic
 setVoiceRole("STORYTELLER");
 
 $("parishName").textContent=CONFIG.namaParoki;page("home");
+const introSplash=$("introSplash");
+if(introSplash){const finishIntro=()=>{introSplash.classList.add("is-leaving");setTimeout(()=>introSplash.remove(),700)};setTimeout(finishIntro,1950)}
+
 })();
