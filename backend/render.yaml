@@ -30,6 +30,18 @@ services:
         sync: false
       - key: ADMIN3_PASSWORD
         sync: false
+      - key: COMPANION_REVIEWER1_USERNAME
+        sync: false
+      - key: COMPANION_REVIEWER1_PASSWORD
+        sync: false
+      - key: COMPANION_REVIEWER2_USERNAME
+        sync: false
+      - key: COMPANION_REVIEWER2_PASSWORD
+        sync: false
+      - key: COMPANION_REVIEWER3_USERNAME
+        sync: false
+      - key: COMPANION_REVIEWER3_PASSWORD
+        sync: false
 databases:
   - name: emmaus-report-db
     plan: basic_256mb
