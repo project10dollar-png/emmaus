@@ -386,11 +386,10 @@ app.post("/api/chats/:id/messages",chatAuth,async(req,res,next)=>{
 });
 app.post("/api/chats/:id/end",chatAuth,async(req,res,next)=>{
  try{
-  await pool.query("BEGIN");
   await pool.query("UPDATE chat_sessions SET status='ENDED',ended_at=NOW() WHERE id=$1",[req.chat.id]);
   await pool.query("DELETE FROM chat_messages WHERE chat_id=$1",[req.chat.id]);
-  await pool.query("COMMIT");res.json({ok:true});
- }catch(e){await pool.query("ROLLBACK").catch(()=>{});next(e)}
+  res.json({ok:true});
+ }catch(e){next(e)}
 });
 
 app.use((err, _req, res, _next) => {
