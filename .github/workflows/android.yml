@@ -18,8 +18,12 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: 20
+      - name: Install backend dependencies
+        run: npm install --prefix backend --no-audit --no-fund
       - name: Check report backend syntax
         run: node --check backend/server.js
+      - name: Test embedded database schema and constraints
+        run: npm run --prefix backend test:db
       - name: Validate temporary companion data
         run: node data/validate-companions.js
       - name: Check Android WebView JavaScript syntax
