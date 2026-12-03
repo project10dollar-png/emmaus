@@ -8,32 +8,9 @@ permissions:
 jobs:
   build:
     runs-on: ubuntu-latest
-    env:
-      EMMAUS_KEYSTORE_BASE64: ${{ secrets.EMMAUS_KEYSTORE_BASE64 }}
-      EMMAUS_KEYSTORE_PASSWORD: ${{ secrets.EMMAUS_KEYSTORE_PASSWORD }}
-      EMMAUS_KEY_ALIAS: ${{ secrets.EMMAUS_KEY_ALIAS }}
-      EMMAUS_KEY_PASSWORD: ${{ secrets.EMMAUS_KEY_PASSWORD }}
     steps:
       - name: Checkout
         uses: actions/checkout@v4
-      - name: Validate release signing configuration
-        shell: bash
-        run: |
-          values=("$EMMAUS_KEYSTORE_BASE64" "$EMMAUS_KEYSTORE_PASSWORD" "$EMMAUS_KEY_ALIAS" "$EMMAUS_KEY_PASSWORD")
-          configured=0
-          missing=0
-          for value in "${values[@]}"; do
-            if [ -n "$value" ]; then configured=$((configured + 1)); else missing=$((missing + 1)); fi
-          done
-          if [ "$configured" -ne 0 ] && [ "$missing" -ne 0 ]; then
-            echo "ERROR: Keempat EMMAUS signing secrets harus diisi bersama-sama."
-            exit 1
-          fi
-          if [ "$configured" -eq 4 ]; then
-            echo "Signing configuration lengkap; release APK akan ditandatangani."
-          else
-            echo "Signing secrets belum dipasang; hanya APK debug yang akan dibuat."
-          fi
       - name: Set up JDK 17
         uses: actions/setup-java@v4
         with:
@@ -58,43 +35,16 @@ jobs:
         with:
           gradle-version: '8.7'
       - name: Build debug APK
-        run: gradle --no-daemon assembleDebug
-      - name: Rename debug APK
-        run: cp app/build/outputs/apk/debug/app-debug.apk Emmaus-debug.apk
-      - name: Prepare release signing key
-        if: env.EMMAUS_KEYSTORE_BASE64 != ''
+        run: gradle --no-daemon assembleDebug -PVERSION_CODE=${{ github.run_number }} -PVERSION_NAME=1.0.${{ github.run_number }}
+      - name: Prepare APK artifact
         run: |
-          echo "$EMMAUS_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/emmaus-release.jks"
-          echo "EMMAUS_KEYSTORE_PATH=$RUNNER_TEMP/emmaus-release.jks" >> "$GITHUB_ENV"
-      - name: Build signed release APK
-        if: env.EMMAUS_KEYSTORE_BASE64 != ''
-        run: gradle --no-daemon assembleRelease -PVERSION_CODE=${{ github.run_number }} -PVERSION_NAME=1.0.${{ github.run_number }}
-      - name: Prepare release assets
-        if: env.EMMAUS_KEYSTORE_BASE64 != ''
-        run: |
-          cp app/build/outputs/apk/release/app-release.apk Emmaus.apk
+          cp app/build/outputs/apk/debug/app-debug.apk Emmaus.apk
           sha256sum Emmaus.apk > Emmaus.apk.sha256
-      - name: Publish GitHub release
-        if: env.EMMAUS_KEYSTORE_BASE64 != '' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master')
-        uses: softprops/action-gh-release@v2
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
         with:
-          tag_name: v1.0.${{ github.run_number }}
-          name: EMMAUS 1.0.${{ github.run_number }}
-          files: |
+          name: Emmaus-APK
+          path: |
             Emmaus.apk
             Emmaus.apk.sha256
-          generate_release_notes: true
-          make_latest: true
-      - name: Upload debug APK artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: Emmaus-debug
-          path: Emmaus-debug.apk
-          if-no-files-found: error
-      - name: Upload signed release APK artifact
-        if: env.EMMAUS_KEYSTORE_BASE64 != ''
-        uses: actions/upload-artifact@v4
-        with:
-          name: Emmaus-release
-          path: Emmaus.apk
           if-no-files-found: error
