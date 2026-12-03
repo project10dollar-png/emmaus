@@ -3,3 +3,9 @@ node_modules/
 .env.*
 !.env.example
 npm-debug.log*
+
+# Persistent local database files (never commit)
+data/
+*.db
+*.sqlite
+*.sqlite3
