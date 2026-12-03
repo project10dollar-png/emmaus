@@ -3,7 +3,7 @@
 Aplikasi Android Kotlin + WebView, minimum Android 8.0 (API 26).
 
 ## Status versi awal
-Antarmuka, navigasi, pilihan topik, doa offline, timer lokal 45 menit, daftar Romo melalui Google Sheet CSV, dan permohonan doa via WhatsApp tersedia. Chat langsung dengan Romo BELUM terhubung: pesan hanya ditampilkan pada perangkat, tidak dikirim dan tidak disimpan. Timer berjalan di perangkat, bukan server. Aplikasi belum memverifikasi pendamping; hanya paroki yang boleh memasukkan pendamping yang sudah diverifikasi ke Sheet.
+Antarmuka, navigasi, pilihan topik, doa offline, timer lokal 45 menit, daftar pendamping melalui Google Sheet CSV, dan permohonan doa via WhatsApp tersedia. Chat langsung dengan Romo BELUM terhubung: pesan hanya ditampilkan pada perangkat, tidak dikirim dan tidak disimpan. Timer berjalan di perangkat, bukan server. Aplikasi belum memverifikasi pendamping; hanya paroki yang boleh memasukkan pendamping yang sudah diverifikasi ke Sheet.
 
 ## Konfigurasi
 Edit app/src/main/assets/config.js saja: namaParoki, nomorWA (format internasional tanpa +), linkSheetRomo, dan durasiSesiMenit.
@@ -74,3 +74,17 @@ Blueprint Render berada di `backend/render.yaml`. Blueprint mengatur satu web se
 
 ### Batas dan pengamanan operasional
 Ini adalah implementasi awal yang perlu diuji sebelum dipakai menerima laporan nyata. Sebelum penggunaan publik, tetapkan petugas perlindungan independen, prosedur eskalasi dan respons, kebijakan retensi/penghapusan, prosedur pemulihan database dan cadangan kunci, serta uji keamanan. Admin tidak boleh membagikan isi laporan di luar tim berwenang. Jangan menjanjikan anonimitas absolut: hosting dan jaringan dapat memproses metadata koneksi. Hindari memasukkan identitas pelapor ke dalam kronologi bila tidak diperlukan.
+
+
+## Dua jalur EMMAUS: didengarkan atau mendampingi
+Halaman awal kini menawarkan dua pilihan:
+- **Saya ingin didengarkan**: umat melanjutkan ke pilihan topik dan daftar pendamping.
+- **Saya ingin mendengarkan & mendampingi**: calon pendamping memilih salah satu kategori: **Katekis awam**, **Frater / Suster**, atau **Imam**.
+
+Formulir pendaftaran bersama meminta kategori, nama gerejawi, nama tampilan, foto profil, keuskupan, paroki/komunitas/tarekat, tanggal tahbisan/kaul jika berlaku, uskup/pembina (jika diketahui), bidang pelayanan, kontak resmi untuk verifikasi, dan dokumen pendukung opsional. Kategori dan informasi pelayanan ditampilkan pada kartu pendamping.
+
+### Verifikasi dan kehadiran
+- Setiap profil memiliki status verifikasi yang terpisah dari status kehadiran. Hanya `VERIFIED` yang muncul untuk umat; status `PENDING` atau belum terverifikasi tidak ditampilkan.
+- Pendamping terverifikasi dapat tercantum `ONLINE` (titik hijau) atau `OFFLINE` (titik merah). Hanya yang online dapat dipilih.
+- Template CSV direktori kini memiliki kolom `Jenis Pendamping` untuk Katekis awam, Frater / Suster, atau Imam.
+- **Batas tahap ini:** pendaftaran belum tersambung ke backend dan tidak mengirim foto/dokumen. Toggle Online/Offline pada layar pendaftaran adalah pratinjau lokal, belum mengubah status publik. Untuk mengaktifkan pendaftaran, verifikasi, login pendamping, dan pengaturan kehadiran yang benar-benar tersimpan, perlu API akun pendamping tersendiri dengan proses verifikasi gerejawi. Status di direktori masih dikelola melalui CSV.
