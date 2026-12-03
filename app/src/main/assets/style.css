@@ -20,3 +20,15 @@
 
 /* Navigasi antarhalaman: slide lembut dari kiri ke kanan. */
 .page.page-enter{animation:emmausSlideIn .72s cubic-bezier(.22,.72,.24,1) both;will-change:transform,opacity}@keyframes emmausSlideIn{from{opacity:.72;transform:translateX(-34px)}to{opacity:1;transform:translateX(0)}}@media(prefers-reduced-motion:reduce){.page.page-enter{animation:none;will-change:auto}}
+
+
+/* Elegant embossed gold opening screen */
+.intro-splash{position:fixed;inset:0;z-index:9999;display:flex;align-items:center;justify-content:center;background:radial-gradient(ellipse at 50% 46%,#63452f 0%,#3c281f 58%,#241914 100%);opacity:1;visibility:visible;transition:opacity .65s ease,visibility .65s ease}
+.intro-splash::before{content:"";position:absolute;width:190px;height:110px;border-radius:50%;background:radial-gradient(ellipse,rgba(255,218,139,.13),rgba(255,218,139,0) 72%);filter:blur(12px);animation:introGlow 2.1s ease-in-out both}
+.intro-wordmark{position:relative;font-family:Georgia,"Times New Roman",serif;font-size:clamp(19px,5vw,25px);font-weight:600;letter-spacing:.34em;padding-left:.34em;color:#d9b66b;text-shadow:0 1px 0 #fff0bd,0 2px 0 #a77a35,0 3px 1px #68451e,0 5px 8px rgba(0,0,0,.72),0 0 15px rgba(238,195,104,.24);animation:introEmboss 1.45s cubic-bezier(.2,.7,.25,1) both}
+.intro-wordmark::after{content:"";position:absolute;inset:-8px -15px;background:linear-gradient(110deg,transparent 30%,rgba(255,239,190,.48) 48%,transparent 62%);transform:translateX(-130%);animation:introShine 1.25s .35s ease-out both;pointer-events:none}
+.intro-splash.is-leaving{opacity:0;visibility:hidden;pointer-events:none}
+@keyframes introEmboss{from{opacity:0;transform:translateY(5px) scale(.97);filter:blur(2px)}to{opacity:1;transform:translateY(0) scale(1);filter:blur(0)}}
+@keyframes introGlow{0%,100%{opacity:.42;transform:scale(.88)}50%{opacity:1;transform:scale(1.12)}}
+@keyframes introShine{to{transform:translateX(130%)}}
+@media(prefers-reduced-motion:reduce){.intro-splash,.intro-wordmark,.intro-splash::before,.intro-wordmark::after{animation:none;transition:none}}
