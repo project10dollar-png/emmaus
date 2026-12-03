@@ -1,0 +1,38 @@
+services:
+  - type: web
+    name: emmaus-report-api
+    runtime: node
+    plan: starter
+    region: frankfurt
+    rootDir: backend
+    buildCommand: npm ci
+    startCommand: npm start
+    healthCheckPath: /health
+    autoDeploy: true
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: CORS_ORIGINS
+        value: "null"
+      - key: DATABASE_URL
+        sync: false
+      - key: REPORT_ENCRYPTION_KEY
+        sync: false
+      - key: ADMIN1_USERNAME
+        sync: false
+      - key: ADMIN1_PASSWORD
+        sync: false
+      - key: ADMIN2_USERNAME
+        sync: false
+      - key: ADMIN2_PASSWORD
+        sync: false
+      - key: ADMIN3_USERNAME
+        sync: false
+      - key: ADMIN3_PASSWORD
+        sync: false
+databases:
+  - name: emmaus-report-db
+    plan: basic_256mb
+    region: frankfurt
+    databaseName: emmaus_reports
+    user: emmaus_app
