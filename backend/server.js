@@ -333,26 +333,17 @@ app.get("/api/reviewers/audit",reviewerAuth,async(req,res,next)=>{
 });
 
 
-async function chatAuth(req,res,next){
- try{
-  const token=(req.get("authorization")||"").replace(/^Bearer /,"");
-  if(!/^[A-Za-z0-9_-]{40,100}$/.test(token))return res.status(401).json({error:"Sesi percakapan tidak valid."});
-  const q=await pool.query("SELECT id,companion_id,status,expires_at,anonymous_token_hash FROM chat_sessions WHERE id=$1",[req.params.id]);
-  if(!q.rowCount)return res.status(404).json({error:"Percakapan tidak ditemukan."});
-  const chat=q.rows[0];
-  if(chat.status!=="ACTIVE"||new Date(chat.expires_at)<=new Date()){
-   await pool.query("UPDATE chat_sessions SET status='EXPIRED',ended_at=NOW() WHERE id=$1 AND status='ACTIVE'",[chat.id]);
-   await pool.query("DELETE FROM chat_messages WHERE chat_id=$1",[chat.id]);
-   return res.status(410).json({error:"Sesi percakapan telah berakhir."});
-  }
-  if(tokenHash(token)===chat.anonymous_token_hash)req.chatSide="STORYTELLER";
-  else{
-   const companion=await pool.query("SELECT id FROM companion_sessions WHERE token_hash=$1 AND expires_at>NOW() AND companion_id=$2",[tokenHash(token),chat.companion_id]);
-   if(!companion.rowCount)return res.status(403).json({error:"Akses percakapan ditolak."});
-   req.chatSide="COMPANION";
-  }
-  req.chat=chat;next();
- }catch(e){next(e)}
+
+// Live-only WebRTC signaling. Conversation text/audio never enters this server or PGlite.
+const liveRooms = new Map();
+const LIVE_SESSION_MS = 45 * 60 * 1000;
+const LIVE_SIGNAL_TTL_MS = 90 * 1000;
+function roomFor(id){const room=liveRooms.get(String(id));if(!room||room.expiresAt<=Date.now()){if(room)liveRooms.delete(String(id));return null;}return room;}
+function roomSide(req,room){
+ const token=(req.get("authorization")||"").replace(/^Bearer /,"");
+ if(room.storyTokenHash===tokenHash(token))return "STORYTELLER";
+ if(room.companionTokenHash===tokenHash(token))return "COMPANION";
+ return "";
 }
 app.post("/api/chats",async(req,res,next)=>{
  try{
@@ -360,44 +351,30 @@ app.post("/api/chats",async(req,res,next)=>{
   if(!Number.isSafeInteger(companionId)||companionId<1)return res.status(400).json({error:"Pendamping tidak valid."});
   const companion=await pool.query("SELECT id FROM companion_accounts WHERE id=$1 AND verification_status='VERIFIED' AND presence='ONLINE'",[companionId]);
   if(!companion.rowCount)return res.status(409).json({error:"Pendamping sedang tidak tersedia."});
-  const token=crypto.randomBytes(32).toString("base64url");
-  const result=await pool.query("INSERT INTO chat_sessions(companion_id,anonymous_token_hash,topic,expires_at) VALUES($1,$2,$3,NOW()+INTERVAL '45 minutes') RETURNING id,expires_at",[companionId,tokenHash(token),topic]);
-  res.status(201).json({chatId:result.rows[0].id,token,expiresAt:result.rows[0].expires_at,expiresIn:2700});
+  const id=crypto.randomUUID(),storyToken=crypto.randomBytes(32).toString("base64url"),expiresAt=Date.now()+LIVE_SESSION_MS;
+  liveRooms.set(id,{id,companionId,topic,storyTokenHash:tokenHash(storyToken),companionTokenHash:null,signals:[],nextSignal:1,expiresAt,createdAt:Date.now(),joined:false});
+  res.status(201).json({chatId:id,token:storyToken,expiresAt:new Date(expiresAt).toISOString(),expiresIn:2700,mode:"LIVE_P2P"});
  }catch(e){next(e)}
 });
 app.get("/api/companions/chats",companionAuth,async(req,res,next)=>{
  try{
-  const r=await pool.query("SELECT s.id,s.topic,s.created_at,s.expires_at,(SELECT count(*) FROM chat_messages m WHERE m.chat_id=s.id) AS message_count FROM chat_sessions s WHERE s.companion_id=$1 AND s.status='ACTIVE' AND s.expires_at>NOW() ORDER BY s.created_at DESC",[req.companion.id]);
-  res.json({chats:r.rows});
+  const rooms=[...liveRooms.values()].filter(r=>r.companionId===req.companion.id&&r.expiresAt>Date.now()&&!r.joined).map(r=>({id:r.id,topic:r.topic,created_at:new Date(r.createdAt).toISOString(),mode:"LIVE_P2P"}));
+  res.json({chats:rooms});
  }catch(e){next(e)}
 });
-app.get("/api/chats/:id/messages",chatAuth,async(req,res,next)=>{
+app.post("/api/chats/:id/join",companionAuth,async(req,res,next)=>{
  try{
-  const after=Math.max(0,Number(req.query.after)||0);
-  const r=await pool.query("SELECT id,sender_role,encrypted_payload,created_at FROM chat_messages WHERE chat_id=$1 AND id>$2 ORDER BY id ASC LIMIT 100",[req.chat.id,after]);
-  res.json({messages:r.rows.map(x=>({id:x.id,sender:x.sender_role,createdAt:x.created_at,...decryptObject(x.encrypted_payload)})),expiresAt:req.chat.expires_at});
+  const room=roomFor(req.params.id);
+  if(!room||room.companionId!==req.companion.id)return res.status(404).json({error:"Panggilan tidak ditemukan atau sudah berakhir."});
+  if(room.joined)return res.status(409).json({error:"Pendamping lain sudah bergabung."});
+  room.joined=true;room.companionTokenHash=tokenHash(req.companionToken);
+  res.json({chatId:room.id,token:req.companionToken,expiresAt:new Date(room.expiresAt).toISOString(),mode:"LIVE_P2P"});
  }catch(e){next(e)}
 });
-app.post("/api/chats/:id/messages",chatAuth,async(req,res,next)=>{
- try{
-  const type=req.body?.type==="AUDIO"?"AUDIO":"TEXT",text=cleanText(req.body?.text,4000);
-  const audio=typeof req.body?.audio==="string"?req.body.audio:"",mime=cleanText(req.body?.mime,80),disguised=req.body?.disguised===true;
-  if(type==="TEXT"&&!text)return res.status(400).json({error:"Pesan tidak boleh kosong."});
-  if(type==="AUDIO"&&(!audio||audio.length>1500000||!/^audio\/(webm|mp4|wav|ogg)/.test(mime)))return res.status(400).json({error:"Rekaman suara tidak valid atau terlalu besar."});
-  if(type==="AUDIO"&&req.chatSide==="COMPANION"&&disguised)return res.status(400).json({error:"Pendamping harus menggunakan suara asli."});
-  const payload=type==="TEXT"?{type,text}:{type,audio,mime,disguised:req.chatSide==="STORYTELLER"&&disguised};
-  const r=await pool.query("INSERT INTO chat_messages(chat_id,sender_role,encrypted_payload) SELECT $1,$2,$3 WHERE EXISTS(SELECT 1 FROM chat_sessions WHERE id=$1 AND status='ACTIVE' AND expires_at>NOW()) RETURNING id,created_at",[req.chat.id,req.chatSide,encryptObject(payload)]);
-  if(!r.rowCount)return res.status(410).json({error:"Sesi percakapan telah berakhir."});
-  res.status(201).json({id:r.rows[0].id,createdAt:r.rows[0].created_at,sender:req.chatSide});
- }catch(e){next(e)}
-});
-app.post("/api/chats/:id/end",chatAuth,async(req,res,next)=>{
- try{
-  await pool.query("UPDATE chat_sessions SET status='ENDED',ended_at=NOW() WHERE id=$1",[req.chat.id]);
-  await pool.query("DELETE FROM chat_messages WHERE chat_id=$1",[req.chat.id]);
-  res.json({ok:true});
- }catch(e){next(e)}
-});
+app.route("/api/chats/:id/signals")
+ .get((req,res)=>{const room=roomFor(req.params.id);if(!room)return res.status(410).json({error:"Panggilan telah berakhir."});const side=roomSide(req,room);if(!side)return res.status(403).json({error:"Akses panggilan ditolak."});const after=Math.max(0,Number(req.query.after)||0);res.json({signals:room.signals.filter(x=>x.id>after&&x.to===side),expiresAt:new Date(room.expiresAt).toISOString()});})
+ .post((req,res)=>{const room=roomFor(req.params.id);if(!room)return res.status(410).json({error:"Panggilan telah berakhir."});const side=roomSide(req,room);if(!side)return res.status(403).json({error:"Akses panggilan ditolak."});const type=cleanText(req.body?.type,12);if(!["OFFER","ANSWER","ICE","END"].includes(type))return res.status(400).json({error:"Sinyal tidak valid."});if(type==="OFFER"&&side!=="STORYTELLER"||type==="ANSWER"&&side!=="COMPANION")return res.status(403).json({error:"Peran pengirim sinyal tidak sesuai."});const payload=req.body?.payload;if(type!=="END"&&(!payload||typeof payload!=="object"||JSON.stringify(payload).length>16000))return res.status(400).json({error:"Data koneksi tidak valid."});const signal={id:room.nextSignal++,from:side,to:side==="STORYTELLER"?"COMPANION":"STORYTELLER",type,payload:type==="END"?null:payload,createdAt:Date.now()};room.signals.push(signal);room.signals=room.signals.filter(x=>x.createdAt>Date.now()-LIVE_SIGNAL_TTL_MS);if(type==="END")liveRooms.delete(room.id);res.status(202).json({accepted:true,id:signal.id});});
+app.post("/api/chats/:id/heartbeat",(req,res)=>{const room=roomFor(req.params.id);if(!room)return res.status(410).json({error:"Panggilan telah berakhir."});if(!roomSide(req,room))return res.status(403).json({error:"Akses panggilan ditolak."});room.expiresAt=Math.min(room.createdAt+LIVE_SESSION_MS,Math.max(room.expiresAt,Date.now()+15000));res.json({ok:true,expiresAt:new Date(room.expiresAt).toISOString()});});
 
 app.use((err, _req, res, _next) => {
   // Never log request bodies, report content, passwords, tokens, or encryption material.
