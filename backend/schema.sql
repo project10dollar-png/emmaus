@@ -1,3 +1,4 @@
+CREATE EXTENSION IF NOT EXISTS pgcrypto;
 CREATE TABLE IF NOT EXISTS admin_users (
   id BIGSERIAL PRIMARY KEY,
   username VARCHAR(80) NOT NULL UNIQUE,
@@ -41,7 +42,8 @@ CREATE TABLE IF NOT EXISTS companion_accounts (
  verification_status VARCHAR(20) NOT NULL DEFAULT 'PENDING' CHECK(verification_status IN ('PENDING','VERIFIED','REJECTED')),
  presence VARCHAR(10) NOT NULL DEFAULT 'OFFLINE' CHECK(presence IN ('ONLINE','OFFLINE')),
  reviewer_note TEXT, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
- verified_at TIMESTAMPTZ, verified_by BIGINT
+ verified_at TIMESTAMPTZ, verified_by BIGINT,
+ CONSTRAINT companion_unverified_must_be_offline CHECK (verification_status = 'VERIFIED' OR presence = 'OFFLINE')
 );
 CREATE INDEX IF NOT EXISTS companion_public_idx ON companion_accounts(verification_status,presence);
 CREATE TABLE IF NOT EXISTS companion_sessions (
