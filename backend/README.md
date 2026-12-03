@@ -31,3 +31,32 @@ Admin API uses an opaque bearer session token; the database stores only its SHA-
 
 ## Security and operations
 This initial service still requires a safeguarding operating procedure before production: designate independent recipients, agree on retention and deletion, train admins, set up backups and recovery tests (including a protected backup of the encryption key), and perform penetration/security testing. Hosting/network infrastructure may process connection metadata, so do not promise absolute anonymity. Do not send report contents to public spreadsheets or the reported person.
+
+
+## Companion registration and approval workflow
+New catechists, seminarians/religious, and priests register with a username and password. The API always creates the account with `PENDING` verification and `OFFLINE` presence. Pending users cannot log in or enable ONLINE. A separate companion-reviewer account must verify identity through an official parish, diocese, seminary, or religious congregation before setting the account to `VERIFIED`. Only verified profiles are returned by the public companion directory. Revoking verification immediately forces OFFLINE and invalidates companion sessions.
+
+Configure three separate reviewer accounts as private deployment secrets:
+- `COMPANION_REVIEWER1_USERNAME` / `COMPANION_REVIEWER1_PASSWORD`
+- `COMPANION_REVIEWER2_USERNAME` / `COMPANION_REVIEWER2_PASSWORD`
+- `COMPANION_REVIEWER3_USERNAME` / `COMPANION_REVIEWER3_PASSWORD`
+
+Reviewer passwords must be at least 14 characters. These accounts are separate from safeguarding-report admins to avoid giving every report handler access to companion identity verification. Do not commit credentials. Existing installations must set all six reviewer variables before the updated API starts.
+
+Companion API:
+- `POST /api/companions/register`
+- `POST /api/companions/login`
+- `GET /api/companions/me`
+- `PATCH /api/companions/me/presence`
+- `POST /api/companions/logout`
+- `GET /api/companions` (verified accounts only)
+
+Reviewer API:
+- `POST /api/reviewers/login`
+- `GET /api/reviewers/me`
+- `GET /api/reviewers/companions?status=PENDING`
+- `PATCH /api/reviewers/companions/:id/status`
+- `GET /api/reviewers/audit`
+- `POST /api/reviewers/logout`
+
+Registration currently stores profile text only; photo and document uploads are not enabled. Verification must be a human process, not approval based solely on the applicant's declaration.
