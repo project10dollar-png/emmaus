@@ -1,62 +1,35 @@
-# EMMAUS Report API
+# EMMAUS API
 
-Private safeguarding-report service. This service is independent of the Android app.
+Backend ringan untuk pendaftaran pendamping dan laporan perlindungan EMMAUS.
 
-## Local setup
-1. Install Node.js 20+ and PostgreSQL.
-2. Copy `.env.example` to `.env` and set all values. Generate the encryption key with `openssl rand -base64 32`.
-3. Install dependencies with `npm install`.
-4. Run `npm start`.
+## Arsitektur sederhana
+- Satu pintu masuk ADMIN EMMAUS di dalam aplikasi Android.
+- Satu akun pemilik dibuat dari environment variables; tidak ada pendaftaran admin publik.
+- Setelah login, pemilik melihat dua bagian: verifikasi pendamping dan laporan pengaduan.
+- Akun pemilik memiliki akses ke kedua bagian. Kredensial tidak disimpan di APK atau GitHub.
+- PostgreSQL dapat menggunakan Neon Free; API dapat diuji pada Render Free. Paket gratis memiliki batas dan bukan jaminan layanan selalu aktif.
 
-Do not commit `.env`. Do not send passwords or the encryption key through chat or email.
+## Konfigurasi
+1. Buat database PostgreSQL (misalnya Neon) dan salin connection string ke `DATABASE_URL`.
+2. Buat kunci enkripsi dengan `openssl rand -base64 32`; masukkan ke `REPORT_ENCRYPTION_KEY`. Simpan cadangan aman.
+3. Atur `OWNER_ADMIN_USERNAME` dan `OWNER_ADMIN_PASSWORD` di Environment/Secrets Render. Password minimal 14 karakter.
+4. Set `CORS_ORIGINS=null` untuk Android WebView lokal.
+5. Isi `apiBaseUrl` di `app/src/main/assets/config.js` setelah API online dan diuji.
 
-## Required secrets
-- `DATABASE_URL`: private PostgreSQL URL (same region as API in production).
-- `REPORT_ENCRYPTION_KEY`: base64 for 32 cryptographically random bytes. Losing or rotating this key without a migration makes existing report contents unreadable.
-- Three distinct admin username/password pairs. Passwords must be at least 14 characters.
-- `CORS_ORIGINS=null` for the Android local-file WebView origin. Restrict additional origins to exact trusted HTTPS origins.
+Jangan commit file .env, password, connection string, atau kunci enkripsi. Jangan mengirim rahasia melalui chat.
 
-## API
-- `GET /health`
-- `POST /api/reports` (anonymous report intake)
-- `POST /api/admin/login`
-- `POST /api/admin/logout`
-- `GET /api/admin/me`
-- `POST /api/admin/password`
-- `GET /api/admin/reports?status=BARU`
-- `PATCH /api/admin/reports/:reference/status`
-- `GET /api/admin/audit`
+## Alur pendamping
+Pendaftar otomatis berstatus PENDING dan OFFLINE. Pemilik membuka ADMIN EMMAUS, memeriksa biodata serta identitas melalui jalur gerejawi resmi, lalu memilih VERIFIKASI atau TOLAK. Hanya akun VERIFIED dapat login dan mengaktifkan ONLINE.
 
-Admin API uses an opaque bearer session token; the database stores only its SHA-256 hash. Sessions expire after 8 hours. Passwords use Argon2id. Report details are encrypted before insertion using AES-256-GCM. The API does not collect reporter name, email, or phone number.
+## Laporan pengaduan
+Isi laporan dienkripsi AES-256-GCM sebelum disimpan. Akses memerlukan sesi ADMIN. Sistem menghapus laporan yang berumur lebih dari 30 hari saat server mulai dan setiap enam jam selama server aktif. Catatan audit tidak menyimpan isi laporan. Penghapusan otomatis tidak menjamin salinan di luar database (misalnya ekspor atau backup penyedia) ikut terhapus; periksa kebijakan retensi database dan jangan mengekspor isi laporan.
 
-## Security and operations
-This initial service still requires a safeguarding operating procedure before production: designate independent recipients, agree on retention and deletion, train admins, set up backups and recovery tests (including a protected backup of the encryption key), and perform penetration/security testing. Hosting/network infrastructure may process connection metadata, so do not promise absolute anonymity. Do not send report contents to public spreadsheets or the reported person.
+## API utama
+- `POST /api/portal/login` — satu login pemilik, menghasilkan sesi untuk kedua panel.
+- `POST /api/admin/logout`, `GET /api/admin/me`, `POST /api/admin/password`
+- `GET /api/admin/reports`, `PATCH /api/admin/reports/:reference/status`, `GET /api/admin/audit`
+- `GET /api/reviewers/companions?status=PENDING`, `PATCH /api/reviewers/companions/:id/status`, `GET /api/reviewers/audit`
+- `POST /api/companions/register`, `POST /api/companions/login`, `PATCH /api/companions/me/presence`, `GET /api/companions`
 
-
-## Companion registration and approval workflow
-New catechists, seminarians/religious, and priests register with a username and password. The API always creates the account with `PENDING` verification and `OFFLINE` presence. Pending users cannot log in or enable ONLINE. A separate companion-reviewer account must verify identity through an official parish, diocese, seminary, or religious congregation before setting the account to `VERIFIED`. Only verified profiles are returned by the public companion directory. Revoking verification immediately forces OFFLINE and invalidates companion sessions.
-
-Configure three separate reviewer accounts as private deployment secrets:
-- `COMPANION_REVIEWER1_USERNAME` / `COMPANION_REVIEWER1_PASSWORD`
-- `COMPANION_REVIEWER2_USERNAME` / `COMPANION_REVIEWER2_PASSWORD`
-- `COMPANION_REVIEWER3_USERNAME` / `COMPANION_REVIEWER3_PASSWORD`
-
-Reviewer passwords must be at least 14 characters. These accounts are separate from safeguarding-report admins to avoid giving every report handler access to companion identity verification. Do not commit credentials. Existing installations must set all six reviewer variables before the updated API starts.
-
-Companion API:
-- `POST /api/companions/register`
-- `POST /api/companions/login`
-- `GET /api/companions/me`
-- `PATCH /api/companions/me/presence`
-- `POST /api/companions/logout`
-- `GET /api/companions` (verified accounts only)
-
-Reviewer API:
-- `POST /api/reviewers/login`
-- `GET /api/reviewers/me`
-- `GET /api/reviewers/companions?status=PENDING`
-- `PATCH /api/reviewers/companions/:id/status`
-- `GET /api/reviewers/audit`
-- `POST /api/reviewers/logout`
-
-Registration currently stores profile text only; photo and document uploads are not enabled. Verification must be a human process, not approval based solely on the applicant's declaration.
+## Batasan paket gratis
+Render Free dapat tidur ketika tidak aktif dan memiliki batas layanan. Neon Free memiliki kuota. Gunakan hanya data uji sampai konfigurasi produksi, backup, dan prosedur perlindungan selesai diuji. Jangan janjikan anonimitas absolut karena penyedia jaringan dapat memproses metadata koneksi.
