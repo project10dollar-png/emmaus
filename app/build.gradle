@@ -1,4 +1,6 @@
 plugins { id 'com.android.application'; id 'org.jetbrains.kotlin.android' }
+def emmausVersionCode = project.hasProperty('VERSION_CODE') ? project.property('VERSION_CODE').toString().toInteger() : 1
+def emmausVersionName = project.hasProperty('VERSION_NAME') ? project.property('VERSION_NAME').toString() : '1.0.0'
 android {
  namespace 'com.paroki.emmaus'
  compileSdk 35
@@ -6,17 +8,17 @@ android {
   applicationId 'com.paroki.emmaus'
   minSdk 26
   targetSdk 28
-  versionCode (project.findProperty('VERSION_CODE') ?: '1').toInteger()
-  versionName (project.findProperty('VERSION_NAME') ?: '1.0.0').toString()
+  versionCode emmausVersionCode
+  versionName emmausVersionName
  }
  signingConfigs {
   release {
    def ks = System.getenv('EMMAUS_KEYSTORE_PATH')
    if (ks) {
     storeFile file(ks)
-    storePassword (System.getenv('EMMAUS_KEYSTORE_PASSWORD') ?: '')
-    keyAlias (System.getenv('EMMAUS_KEY_ALIAS') ?: '')
-    keyPassword (System.getenv('EMMAUS_KEY_PASSWORD') ?: '')
+    storePassword System.getenv('EMMAUS_KEYSTORE_PASSWORD') ?: ''
+    keyAlias System.getenv('EMMAUS_KEY_ALIAS') ?: ''
+    keyPassword System.getenv('EMMAUS_KEY_PASSWORD') ?: ''
    }
   }
  }
