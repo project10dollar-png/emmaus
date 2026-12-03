@@ -44,3 +44,13 @@ body:has(#home.active) main{min-height:100vh;min-height:100dvh;padding:0;display
 .home-main-button:active,.home-small-button:active{transform:translateY(1px);box-shadow:none}
 .home-bottom{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:22px}
 .home-small-button{width:100%;min-height:58px;padding:12px 8px;border:1px solid #c6ad88;border-radius:10px;background:#e5d5bd;color:var(--wood);font-size:13px;letter-spacing:.3px}
+
+
+/* Warm, connected handwriting for a gentle spiritual character */
+@import url('https://fonts.googleapis.com/css2?family=Dancing+Script:wght@400;500;600;700&display=swap');
+body{font-family:'Dancing Script',cursive;font-size:21px;line-height:1.55}
+button,input,textarea,select{font-family:'Dancing Script',cursive}
+button{font-size:21px}
+.home-main-button{font-size:25px;font-weight:600;letter-spacing:0;text-transform:none}
+.home-small-button{font-size:22px;font-weight:600;letter-spacing:0;text-transform:none}
+.home-menu{text-align:center}
