@@ -45,6 +45,7 @@ app.use((req, res, next) => {
 
 const loginLimiter = rateLimit({ windowMs: 15 * 60 * 1000, limit: 6, standardHeaders: "draft-7", legacyHeaders: false, message: { error: "Terlalu banyak percobaan. Coba lagi setelah 15 menit." } });
 const reportLimiter = rateLimit({ windowMs: 60 * 60 * 1000, limit: 5, standardHeaders: "draft-7", legacyHeaders: false, message: { error: "Batas pengiriman sementara tercapai. Hubungi petugas perlindungan jika situasi mendesak." } });
+const signupLimiter = rateLimit({ windowMs: 60 * 60 * 1000, limit: 5, standardHeaders: "draft-7", legacyHeaders: false, message: { error: "Terlalu banyak percobaan pendaftaran. Coba lagi nanti." } });
 
 function encryptObject(value) {
   const iv = crypto.randomBytes(12);
@@ -85,6 +86,11 @@ async function initialize() {
   const schema = fs.readFileSync(path.join(__dirname, "schema.sql"), "utf8");
   await pool.query(schema);
   for (let i = 1; i <= 3; i++) {
+    const reviewerUsername = cleanText(process.env["COMPANION_REVIEWER" + i + "_USERNAME"], 80);
+    const reviewerPassword = process.env["COMPANION_REVIEWER" + i + "_PASSWORD"] || "";
+    if (!reviewerUsername || reviewerPassword.length < 14) throw new Error("COMPANION_REVIEWER" + i + " username and password (minimum 14 characters) must be configured.");
+    const reviewerHash = await argon2.hash(reviewerPassword, { type: argon2.argon2id, memoryCost: 19456, timeCost: 2, parallelism: 1 });
+    await pool.query("INSERT INTO companion_reviewers(username,password_hash) VALUES($1,$2) ON CONFLICT(username) DO NOTHING", [reviewerUsername, reviewerHash]);
     const username = cleanText(process.env["ADMIN" + i + "_USERNAME"], 80);
     const password = process.env["ADMIN" + i + "_PASSWORD"] || "";
     if (!username || password.length < 14) throw new Error("ADMIN" + i + " username and password (minimum 14 characters) must be configured.");
@@ -192,6 +198,108 @@ app.get("/api/admin/audit", auth, async (req, res, next) => {
     await audit(req.admin.admin_id, "VIEW_AUDIT");
     res.json({ events: rows.rows });
   } catch (e) { next(e); }
+});
+
+
+async function companionAuth(req,res,next) {
+  try {
+    const token=(req.get("authorization")||"").replace(/^Bearer /,"");
+    if(!/^[A-Za-z0-9_-]{40,100}$/.test(token)) return res.status(401).json({error:"Silakan masuk ke akun pendamping."});
+    const result=await pool.query("SELECT s.id AS session_id,c.id,c.username,c.verification_status,c.presence FROM companion_sessions s JOIN companion_accounts c ON c.id=s.companion_id WHERE s.token_hash=$1 AND s.expires_at>NOW()",[tokenHash(token)]);
+    if(!result.rowCount) return res.status(401).json({error:"Sesi akun pendamping berakhir."});
+    if(result.rows[0].verification_status!=="VERIFIED") return res.status(403).json({error:"Akun belum terverifikasi. Status tetap PENDING."});
+    req.companion=result.rows[0];req.companionToken=token;next();
+  } catch(e){next(e)}
+}
+async function reviewerAuth(req,res,next) {
+  try {
+    const token=(req.get("authorization")||"").replace(/^Bearer /,"");
+    if(!/^[A-Za-z0-9_-]{40,100}$/.test(token)) return res.status(401).json({error:"Sesi admin aplikasi tidak valid."});
+    const result=await pool.query("SELECT s.id AS session_id,r.id AS reviewer_id,r.username FROM companion_reviewer_sessions s JOIN companion_reviewers r ON r.id=s.reviewer_id WHERE s.token_hash=$1 AND s.expires_at>NOW() AND r.active=TRUE",[tokenHash(token)]);
+    if(!result.rowCount) return res.status(401).json({error:"Sesi admin aplikasi berakhir."});
+    req.reviewer=result.rows[0];next();
+  }catch(e){next(e)}
+}
+async function reviewerAudit(reviewerId,companionId,action){await pool.query("INSERT INTO companion_review_audit(reviewer_id,companion_id,action) VALUES($1,$2,$3)",[reviewerId,companionId,action])}
+
+app.post("/api/companions/register",signupLimiter,async(req,res,next)=>{
+  try{
+    const role=cleanText(req.body?.role,30),username=cleanText(req.body?.username,80).toLowerCase(),password=typeof req.body?.password==="string"?req.body.password:"";
+    const fullName=cleanText(req.body?.fullName,120),displayName=cleanText(req.body?.displayName,80),diocese=cleanText(req.body?.diocese,120),parish=cleanText(req.body?.parish,120),formation=cleanText(req.body?.formationLeader,120),ministry=cleanText(req.body?.ministry,1000),verifier=cleanText(req.body?.verifierContact,180),date=cleanText(req.body?.ordinationDate,10);
+    if(!["Katekis awam","Frater / Suster","Imam"].includes(role)||!/^[a-z0-9._-]{4,80}$/.test(username)||password.length<12||password.length>200||fullName.length<3||displayName.length<2||diocese.length<2||parish.length<2||verifier.length<5||ministry.length<2||(date&&!/^\d{4}-\d{2}-\d{2}$/.test(date))||(role==="Imam"&&!date)) return res.status(400).json({error:"Periksa kembali data. Username minimal 4 karakter, password minimal 12 karakter, dan data gerejawi wajib lengkap."});
+    const hash=await argon2.hash(password,{type:argon2.argon2id,memoryCost:19456,timeCost:2,parallelism:1});
+    const result=await pool.query("INSERT INTO companion_accounts(username,password_hash,role,full_name,display_name,diocese,parish,ordination_date,formation_leader,ministry,verifier_contact) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) RETURNING verification_status,created_at",[username,hash,role,fullName,displayName,diocese,parish,date||null,formation,ministry,verifier]);
+    res.status(201).json({status:result.rows[0].verification_status,message:"Pendaftaran diterima. Status PENDING sampai admin aplikasi memverifikasi identitas gerejawi. Akun belum dapat ONLINE.",createdAt:result.rows[0].created_at});
+  }catch(e){if(e.code==="23505")return res.status(409).json({error:"Username sudah digunakan. Pilih username lain."});next(e)}
+});
+app.post("/api/companions/login",loginLimiter,async(req,res,next)=>{
+  try{
+    const username=cleanText(req.body?.username,80).toLowerCase(),password=typeof req.body?.password==="string"?req.body.password:"";
+    const result=await pool.query("SELECT id,username,password_hash,verification_status,presence,display_name FROM companion_accounts WHERE username=$1",[username]);
+    const user=result.rows[0],valid=user?await argon2.verify(user.password_hash,password).catch(()=>false):false;
+    if(!user||!valid)return res.status(401).json({error:"Username atau password tidak sesuai."});
+    if(user.verification_status==="PENDING")return res.status(403).json({status:"PENDING",error:"Pendaftaran masih menunggu verifikasi admin. Akun belum dapat ONLINE."});
+    if(user.verification_status==="REJECTED")return res.status(403).json({status:"REJECTED",error:"Pendaftaran belum disetujui. Hubungi sekretariat gerejawi."});
+    const token=crypto.randomBytes(32).toString("base64url");
+    await pool.query("INSERT INTO companion_sessions(companion_id,token_hash,expires_at) VALUES($1,$2,NOW()+INTERVAL '12 hours')",[user.id,tokenHash(token)]);
+    res.json({token,username:user.username,displayName:user.display_name,presence:user.presence,verificationStatus:user.verification_status,expiresIn:43200});
+  }catch(e){next(e)}
+});
+app.get("/api/companions/me",companionAuth,async(req,res,next)=>{
+  try{const r=await pool.query("SELECT username,role,display_name,verification_status,presence FROM companion_accounts WHERE id=$1",[req.companion.id]);res.json(r.rows[0])}catch(e){next(e)}
+});
+app.patch("/api/companions/me/presence",companionAuth,async(req,res,next)=>{
+  try{
+    const presence=cleanText(req.body?.presence,10);
+    if(!["ONLINE","OFFLINE"].includes(presence))return res.status(400).json({error:"Status kehadiran tidak valid."});
+    const r=await pool.query("UPDATE companion_accounts SET presence=$1,updated_at=NOW() WHERE id=$2 AND verification_status='VERIFIED' RETURNING presence",[presence,req.companion.id]);
+    if(!r.rowCount)return res.status(403).json({error:"Hanya pendamping terverifikasi yang dapat mengubah status."});
+    res.json({presence:r.rows[0].presence});
+  }catch(e){next(e)}
+});
+app.post("/api/companions/logout",companionAuth,async(req,res,next)=>{
+  try{await pool.query("DELETE FROM companion_sessions WHERE token_hash=$1",[tokenHash(req.companionToken)]);res.json({ok:true})}catch(e){next(e)}
+});
+app.get("/api/companions",async(_req,res,next)=>{
+  try{const r=await pool.query("SELECT role,display_name AS name,diocese,parish,ministry,presence FROM companion_accounts WHERE verification_status='VERIFIED' ORDER BY CASE presence WHEN 'ONLINE' THEN 0 ELSE 1 END,display_name");res.json({companions:r.rows})}catch(e){next(e)}
+});
+
+app.post("/api/reviewers/login",loginLimiter,async(req,res,next)=>{
+  try{
+    const username=cleanText(req.body?.username,80),password=typeof req.body?.password==="string"?req.body.password:"";
+    const result=await pool.query("SELECT id,username,password_hash FROM companion_reviewers WHERE username=$1 AND active=TRUE",[username]);
+    const reviewer=result.rows[0],valid=reviewer?await argon2.verify(reviewer.password_hash,password).catch(()=>false):false;
+    if(!reviewer||!valid)return res.status(401).json({error:"Akun admin aplikasi tidak valid."});
+    const token=crypto.randomBytes(32).toString("base64url");
+    await pool.query("INSERT INTO companion_reviewer_sessions(reviewer_id,token_hash,expires_at) VALUES($1,$2,NOW()+INTERVAL '8 hours')",[reviewer.id,tokenHash(token)]);
+    await pool.query("UPDATE companion_reviewers SET last_login_at=NOW() WHERE id=$1",[reviewer.id]);
+    await reviewerAudit(reviewer.id,null,"LOGIN");
+    res.json({token,username:reviewer.username,expiresIn:28800});
+  }catch(e){next(e)}
+});
+app.get("/api/reviewers/me",reviewerAuth,(req,res)=>res.json({username:req.reviewer.username}));
+app.post("/api/reviewers/logout",reviewerAuth,async(req,res,next)=>{
+  try{await pool.query("DELETE FROM companion_reviewer_sessions WHERE id=$1",[req.reviewer.session_id]);await reviewerAudit(req.reviewer.reviewer_id,null,"LOGOUT");res.json({ok:true})}catch(e){next(e)}
+});
+app.get("/api/reviewers/companions",reviewerAuth,async(req,res,next)=>{
+  try{
+    const status=cleanText(req.query.status,20),filter=["PENDING","VERIFIED","REJECTED"].includes(status)?status:"PENDING";
+    const r=await pool.query("SELECT id,username,role,full_name,display_name,diocese,parish,ordination_date,formation_leader,ministry,verifier_contact,verification_status,presence,created_at FROM companion_accounts WHERE verification_status=$1 ORDER BY created_at ASC",[filter]);
+    await reviewerAudit(req.reviewer.reviewer_id,null,"LIST_"+filter);res.json({companions:r.rows});
+  }catch(e){next(e)}
+});
+app.patch("/api/reviewers/companions/:id/status",reviewerAuth,async(req,res,next)=>{
+  try{
+    const status=cleanText(req.body?.status,20),id=Number(req.params.id),note=cleanText(req.body?.note,500);
+    if(!Number.isSafeInteger(id)||id<1||!["VERIFIED","REJECTED","PENDING"].includes(status))return res.status(400).json({error:"Keputusan verifikasi tidak valid."});
+    const r=await pool.query("UPDATE companion_accounts SET verification_status=$1,reviewer_note=$2,verified_at=CASE WHEN $1='VERIFIED' THEN NOW() ELSE NULL END,verified_by=CASE WHEN $1='VERIFIED' THEN $3 ELSE NULL END,presence=CASE WHEN $1='VERIFIED' THEN presence ELSE 'OFFLINE' END,updated_at=NOW() WHERE id=$4 RETURNING id,verification_status,presence",[status,note||null,req.reviewer.reviewer_id,id]);
+    if(!r.rowCount)return res.status(404).json({error:"Pendaftaran tidak ditemukan."});
+    await pool.query("DELETE FROM companion_sessions WHERE companion_id=$1",[id]);
+    await reviewerAudit(req.reviewer.reviewer_id,id,"STATUS_"+status);res.json({ok:true,...r.rows[0]});
+  }catch(e){next(e)}
+});
+app.get("/api/reviewers/audit",reviewerAuth,async(req,res,next)=>{
+  try{const r=await pool.query("SELECT a.action,a.created_at,a.companion_id,u.username FROM companion_review_audit a LEFT JOIN companion_reviewers u ON u.id=a.reviewer_id ORDER BY a.created_at DESC LIMIT 100");res.json({events:r.rows})}catch(e){next(e)}
 });
 
 app.use((err, _req, res, _next) => {
