@@ -291,7 +291,7 @@ app.post("/api/companions/logout",companionAuth,async(req,res,next)=>{
   try{await pool.query("DELETE FROM companion_sessions WHERE token_hash=$1",[tokenHash(req.companionToken)]);res.json({ok:true})}catch(e){next(e)}
 });
 app.get("/api/companions",async(_req,res,next)=>{
-  try{const r=await pool.query("SELECT id,role,display_name AS name,diocese,parish,ministry,presence FROM companion_accounts WHERE verification_status='VERIFIED' ORDER BY CASE presence WHEN 'ONLINE' THEN 0 ELSE 1 END,display_name");res.json({companions:r.rows})}catch(e){next(e)}
+  try{await pool.query("UPDATE companion_accounts SET presence='OFFLINE' WHERE presence='ONLINE' AND updated_at < NOW()-INTERVAL '35 seconds'");const r=await pool.query("SELECT id,role,display_name AS name,diocese,parish,ministry,presence FROM companion_accounts WHERE verification_status='VERIFIED' ORDER BY CASE presence WHEN 'ONLINE' THEN 0 ELSE 1 END,display_name");res.json({companions:r.rows})}catch(e){next(e)}
 });
 
 app.post("/api/reviewers/login",loginLimiter,async(req,res,next)=>{
@@ -383,6 +383,8 @@ app.use((err, _req, res, _next) => {
   if (err.message === "Origin not allowed") return res.status(403).json({ error: "Origin tidak diizinkan." });
   res.status(500).json({ error: "Terjadi kesalahan server. Silakan coba kembali." });
 });
+
+setInterval(()=>{const now=Date.now();for(const [id,room] of liveRooms){if(room.expiresAt<=now)liveRooms.delete(id);else room.signals=room.signals.filter(x=>x.createdAt>now-LIVE_SIGNAL_TTL_MS)}},5000).unref();
 
 const port = Number(process.env.PORT || 10000);
 initialize().then(() => app.listen(port, "0.0.0.0", () => console.log("EMMAUS report API listening on " + port)))
