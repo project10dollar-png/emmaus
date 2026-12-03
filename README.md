@@ -46,3 +46,31 @@ Halaman awal memiliki pintu masuk khusus pastor. Formulir mencakup nama gerejawi
 Halaman percakapan menyediakan tombol Laporkan Percakapan. Formulir meminta nama pastor, tanggal/waktu kejadian, tema percakapan, dan kronologi ringkas dugaan perilaku abuse/mencurigakan. Laporan bersifat sensitif dan tidak boleh dimasukkan ke Google Sheet publik atau ditampilkan kepada pastor yang dilaporkan. Saat ini formulir hanya melakukan validasi lokal; belum ada kanal pengiriman, penyimpanan aman, atau tim penerima laporan. Jangan mengklaim laporan terkirim.
 
 Daftar pendamping menampilkan semua pastor berstatus `VERIFIED`: titik hijau untuk `ONLINE`, titik merah untuk `OFFLINE`. Hanya pastor online yang dapat dipilih untuk memulai sesi.
+
+
+## Backend pelaporan terpisah
+
+Folder `backend/` berisi API Node.js dan skema PostgreSQL khusus laporan perlindungan. Backend ini terpisah dari aplikasi Android dan tidak memakai Google Sheet publik.
+
+### Fitur yang diterapkan dalam kode
+- `POST /api/reports`: menerima laporan anonim tanpa meminta nama, email, atau nomor telepon.
+- Enkripsi isi laporan dengan AES-256-GCM sebelum disimpan; referensi dan status dipisahkan dari isi terenkripsi.
+- Login admin dengan tiga akun yang di-bootstrap dari secret server, hash password Argon2id, token sesi acak yang hash-nya disimpan di database, dan masa berlaku 8 jam.
+- Endpoint dashboard untuk membaca laporan, mengubah status, dan melihat audit log.
+- Pembatasan percobaan login dan pengiriman laporan, validasi input, batas ukuran request, CORS, Helmet, dan respons tanpa cache.
+- Tidak ada endpoint pendaftaran admin publik dan tidak ada endpoint bagi pastor untuk membaca laporan.
+
+### Konfigurasi rahasia server
+Atur variabel berikut di hosting, jangan commit nilainya ke Git:
+- `DATABASE_URL`: gunakan URL koneksi internal PostgreSQL pada region yang sama.
+- `REPORT_ENCRYPTION_KEY`: base64 dari 32 byte acak kriptografis. Simpan cadangan kunci dengan aman. **Jangan mengganti atau kehilangan kunci ini**, karena laporan lama tidak dapat didekripsi tanpanya.
+- `ADMIN1_USERNAME` / `ADMIN1_PASSWORD`, `ADMIN2_USERNAME` / `ADMIN2_PASSWORD`, `ADMIN3_USERNAME` / `ADMIN3_PASSWORD`. Setiap password minimal 14 karakter, unik, dan tidak digunakan di layanan lain.
+- `CORS_ORIGINS=null` untuk aplikasi Android WebView lokal. Tambahkan origin HTTPS lain hanya jika memang digunakan.
+
+Contoh membuat kunci enkripsi: `openssl rand -base64 32`. Jangan mengirimkan kunci atau password kepada siapa pun melalui chat.
+
+### Deploy
+Blueprint Render berada di `backend/render.yaml`. Blueprint mengatur satu web service Node dan satu PostgreSQL privat di Frankfurt. Paket yang tercantum adalah paket berbayar agar penyimpanan laporan tidak bergantung pada database gratis sementara. **Belum ada layanan atau database yang dibuat dari file ini.** Deploy harus dilakukan setelah meninjau biaya, membuat tiga kredensial admin secara aman, dan mengatur kunci enkripsi. Setelah backend live dan diuji, isi `apiBaseUrl` di `app/src/main/assets/config.js` dengan URL HTTPS layanan tersebut.
+
+### Batas dan pengamanan operasional
+Ini adalah implementasi awal yang perlu diuji sebelum dipakai menerima laporan nyata. Sebelum penggunaan publik, tetapkan petugas perlindungan independen, prosedur eskalasi dan respons, kebijakan retensi/penghapusan, prosedur pemulihan database dan cadangan kunci, serta uji keamanan. Admin tidak boleh membagikan isi laporan di luar tim berwenang. Jangan menjanjikan anonimitas absolut: hosting dan jaringan dapat memproses metadata koneksi. Hindari memasukkan identitas pelapor ke dalam kronologi bila tidak diperlukan.
