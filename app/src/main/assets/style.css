@@ -32,3 +32,5 @@
 @keyframes introGlow{0%,100%{opacity:.42;transform:scale(.88)}50%{opacity:1;transform:scale(1.12)}}
 @keyframes introShine{to{transform:translateX(130%)}}
 @media(prefers-reduced-motion:reduce){.intro-splash,.intro-wordmark,.intro-splash::before,.intro-wordmark::after{animation:none;transition:none}}
+
+.status.busy-status{color:#b7791f;background:rgba(217,160,45,.13);border:1px solid rgba(217,160,45,.35)}
