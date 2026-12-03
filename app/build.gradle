@@ -14,9 +14,9 @@ android {
    def ks = System.getenv('EMMAUS_KEYSTORE_PATH')
    if (ks) {
     storeFile file(ks)
-    storePassword System.getenv('EMMAUS_KEYSTORE_PASSWORD')
-    keyAlias System.getenv('EMMAUS_KEY_ALIAS')
-    keyPassword System.getenv('EMMAUS_KEY_PASSWORD')
+    storePassword (System.getenv('EMMAUS_KEYSTORE_PASSWORD') ?: '')
+    keyAlias (System.getenv('EMMAUS_KEY_ALIAS') ?: '')
+    keyPassword (System.getenv('EMMAUS_KEY_PASSWORD') ?: '')
    }
   }
  }
