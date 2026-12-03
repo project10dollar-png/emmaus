@@ -85,19 +85,17 @@ async function auth(req, res, next) {
 async function initialize() {
   const schema = fs.readFileSync(path.join(__dirname, "schema.sql"), "utf8");
   await pool.query(schema);
-  for (let i = 1; i <= 3; i++) {
-    const reviewerUsername = cleanText(process.env["COMPANION_REVIEWER" + i + "_USERNAME"], 80);
-    const reviewerPassword = process.env["COMPANION_REVIEWER" + i + "_PASSWORD"] || "";
-    if (!reviewerUsername || reviewerPassword.length < 14) throw new Error("COMPANION_REVIEWER" + i + " username and password (minimum 14 characters) must be configured.");
-    const reviewerHash = await argon2.hash(reviewerPassword, { type: argon2.argon2id, memoryCost: 19456, timeCost: 2, parallelism: 1 });
-    await pool.query("INSERT INTO companion_reviewers(username,password_hash) VALUES($1,$2) ON CONFLICT(username) DO NOTHING", [reviewerUsername, reviewerHash]);
-    const username = cleanText(process.env["ADMIN" + i + "_USERNAME"], 80);
-    const password = process.env["ADMIN" + i + "_PASSWORD"] || "";
-    if (!username || password.length < 14) throw new Error("ADMIN" + i + " username and password (minimum 14 characters) must be configured.");
-    const hash = await argon2.hash(password, { type: argon2.argon2id, memoryCost: 19456, timeCost: 2, parallelism: 1 });
-    await pool.query("INSERT INTO admin_users(username,password_hash) VALUES($1,$2) ON CONFLICT(username) DO NOTHING", [username, hash]);
+  const ownerUsername = cleanText(process.env.OWNER_ADMIN_USERNAME, 80);
+  const ownerPassword = process.env.OWNER_ADMIN_PASSWORD || "";
+  if (!/^[a-zA-Z0-9._-]{4,80}$/.test(ownerUsername) || ownerPassword.length < 14) {
+    throw new Error("Set OWNER_ADMIN_USERNAME (4-80 characters) and OWNER_ADMIN_PASSWORD (minimum 14 characters).");
   }
+  const ownerHash = await argon2.hash(ownerPassword, { type: argon2.argon2id, memoryCost: 19456, timeCost: 2, parallelism: 1 });
+  await pool.query("INSERT INTO admin_users(username,password_hash) VALUES($1,$2) ON CONFLICT(username) DO NOTHING", [ownerUsername, ownerHash]);
+  await pool.query("INSERT INTO companion_reviewers(username,password_hash) VALUES($1,$2) ON CONFLICT(username) DO NOTHING", [ownerUsername, ownerHash]);
   await pool.query("DELETE FROM admin_sessions WHERE expires_at < NOW()");
+  await pool.query("DELETE FROM companion_reviewer_sessions WHERE expires_at < NOW()");
+  await pool.query("DELETE FROM safeguarding_reports WHERE created_at < NOW() - INTERVAL '30 days'");
 }
 
 app.get("/health", async (_req, res) => {
@@ -119,6 +117,28 @@ app.post("/api/reports", reportLimiter, async (req, res, next) => {
     const publicRef = makeRef();
     await pool.query("INSERT INTO safeguarding_reports(public_ref,encrypted_payload) VALUES($1,$2)", [publicRef, encryptObject(payload)]);
     res.status(201).json({ accepted: true, reference: publicRef, message: "Laporan diterima. Simpan nomor referensi ini." });
+  } catch (e) { next(e); }
+});
+
+app.post("/api/portal/login", loginLimiter, async (req, res, next) => {
+  try {
+    const username = cleanText(req.body?.username, 80);
+    const password = typeof req.body?.password === "string" ? req.body.password : "";
+    const a = await pool.query("SELECT id,username,password_hash FROM admin_users WHERE username=$1 AND active=TRUE", [username]);
+    const r = await pool.query("SELECT id,username,password_hash FROM companion_reviewers WHERE username=$1 AND active=TRUE", [username]);
+    const reportUser = a.rows[0], reviewer = r.rows[0];
+    const validReport = reportUser ? await argon2.verify(reportUser.password_hash, password).catch(() => false) : false;
+    const validReviewer = reviewer ? await argon2.verify(reviewer.password_hash, password).catch(() => false) : false;
+    if (!validReport || !validReviewer) return res.status(401).json({ error: "Username atau password pemilik tidak sesuai." });
+    const reportToken = crypto.randomBytes(32).toString("base64url");
+    const reviewerToken = crypto.randomBytes(32).toString("base64url");
+    await pool.query("INSERT INTO admin_sessions(admin_id,token_hash,expires_at) VALUES($1,$2,NOW()+INTERVAL '8 hours')", [reportUser.id, tokenHash(reportToken)]);
+    await pool.query("INSERT INTO companion_reviewer_sessions(reviewer_id,token_hash,expires_at) VALUES($1,$2,NOW()+INTERVAL '8 hours')", [reviewer.id, tokenHash(reviewerToken)]);
+    await pool.query("UPDATE admin_users SET last_login_at=NOW() WHERE id=$1", [reportUser.id]);
+    await pool.query("UPDATE companion_reviewers SET last_login_at=NOW() WHERE id=$1", [reviewer.id]);
+    await audit(reportUser.id, "PORTAL_LOGIN");
+    await reviewerAudit(reviewer.id, null, "PORTAL_LOGIN");
+    res.json({ username, reportToken, reviewerToken, expiresIn: 28800 });
   } catch (e) { next(e); }
 });
 
@@ -159,7 +179,10 @@ app.post("/api/admin/password", auth, async (req, res, next) => {
     }
     const hash = await argon2.hash(newPassword, { type: argon2.argon2id, memoryCost: 19456, timeCost: 2, parallelism: 1 });
     await pool.query("UPDATE admin_users SET password_hash=$1 WHERE id=$2", [hash, req.admin.admin_id]);
+    const owner = await pool.query("SELECT username FROM admin_users WHERE id=$1", [req.admin.admin_id]);
+    await pool.query("UPDATE companion_reviewers SET password_hash=$1 WHERE username=$2", [hash, owner.rows[0].username]);
     await pool.query("DELETE FROM admin_sessions WHERE admin_id=$1 AND id<>$2", [req.admin.admin_id, req.admin.session_id]);
+    await pool.query("DELETE FROM companion_reviewer_sessions WHERE reviewer_id=(SELECT id FROM companion_reviewers WHERE username=$1)", [owner.rows[0].username]);
     await audit(req.admin.admin_id, "PASSWORD_CHANGED");
     res.json({ ok: true, message: "Password berhasil diperbarui." });
   } catch (e) { next(e); }
@@ -313,5 +336,11 @@ app.use((err, _req, res, _next) => {
 const port = Number(process.env.PORT || 10000);
 initialize().then(() => app.listen(port, "0.0.0.0", () => console.log("EMMAUS report API listening on " + port)))
   .catch(error => { console.error("Startup failed:", error.message); process.exit(1); });
+
+const reportCleanup = setInterval(() => {
+  pool.query("DELETE FROM safeguarding_reports WHERE created_at < NOW() - INTERVAL '30 days'")
+    .catch(error => console.error("Scheduled report cleanup failed:", error.message));
+}, 6 * 60 * 60 * 1000);
+reportCleanup.unref();
 
 process.on("SIGTERM", async () => { await pool.end(); process.exit(0); });
